@@ -46,13 +46,68 @@ async function ensureJpeg(): Promise<void> {
   await jpegReady;
 }
 
+/**
+ * Which @jsquash/webp encoder build to run.
+ *
+ * JavaScriptCore (Bun) on x64 runs the SIMD build to wrong bytes that even
+ * vary from call to call: for the same pixels at q=85, Bun x64 wrote 145,356,
+ * 146,350 and 145,534 bytes in three calls, while its scalar build — and both
+ * builds under V8/Node, on x64 and arm64 — wrote the same 140,930 bytes every
+ * time. So under Bun on x64 the scalar build is used even though `simd()`
+ * says SIMD is supported. Exported for tests.
+ */
+export function selectWebpBuild(env: {
+  simdSupported: boolean;
+  isBun: boolean;
+  arch: string;
+}): 'simd' | 'scalar' {
+  if (!env.simdSupported) return 'scalar';
+  if (env.isBun && env.arch === 'x64') return 'scalar';
+  return 'simd';
+}
+
+interface WebpEmscriptenModule {
+  encode(
+    data: Uint8ClampedArray,
+    width: number,
+    height: number,
+    options: Record<string, number>,
+  ): Uint8Array | null;
+}
+
+/**
+ * Set when the scalar build is forced against `simd()`. `@jsquash/webp`'s own
+ * `init()` picks its JS glue with the same `simd()` check, so it can't be told
+ * to use the scalar build; load the scalar glue + wasm directly instead and
+ * call the codec through this module.
+ */
+let webpScalarModule: WebpEmscriptenModule | undefined;
 let webpReady: Promise<void> | undefined;
 async function ensureWebp(): Promise<void> {
   if (!webpReady) {
     webpReady = (async () => {
-      const [{ init }, useSimd] = await Promise.all([import('@jsquash/webp/encode.js'), simd()]);
+      const simdSupported = await simd();
+      const build = selectWebpBuild({
+        simdSupported,
+        isBun: typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined',
+        arch: process.arch,
+      });
+
+      if (build === 'scalar' && simdSupported) {
+        const [{ default: factory }, { initEmscriptenModule }, wasmBinary] = await Promise.all([
+          import('@jsquash/webp/codec/enc/webp_enc.js'),
+          import('@jsquash/webp/utils.js'),
+          loadWasmBinary('@jsquash/webp/codec/enc/webp_enc.wasm'),
+        ]);
+        webpScalarModule = (await initEmscriptenModule(factory, undefined, {
+          wasmBinary,
+        })) as unknown as WebpEmscriptenModule;
+        return;
+      }
+
+      const { init } = await import('@jsquash/webp/encode.js');
       const wasmBinary = await loadWasmBinary(
-        useSimd
+        build === 'simd'
           ? '@jsquash/webp/codec/enc/webp_enc_simd.wasm'
           : '@jsquash/webp/codec/enc/webp_enc.wasm',
       );
@@ -130,6 +185,19 @@ export async function jsquashEncode(
 
     case 'webp': {
       await ensureWebp();
+      if (webpScalarModule) {
+        // Same call @jsquash/webp's encode() makes, on the scalar module.
+        const { defaultOptions } = await import('@jsquash/webp/meta.js');
+        const result = webpScalarModule.encode(pixels, width, height, {
+          ...defaultOptions,
+          quality,
+        });
+        if (!result) throw new Error('jsquash/webp: encoding error');
+        return {
+          bytes: Buffer.from(result.buffer, result.byteOffset, result.byteLength),
+          codec: 'jsquash/webp',
+        };
+      }
       const webpMod = await import('@jsquash/webp');
       const result = (await webpMod.encode(imageData, { quality })) as ArrayBuffer;
       return { bytes: Buffer.from(result), codec: 'jsquash/webp' };
