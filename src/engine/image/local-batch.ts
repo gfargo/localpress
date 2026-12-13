@@ -26,7 +26,6 @@ import { randomBytes } from 'node:crypto';
 import type { Dirent } from 'node:fs';
 import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
-import { forEachConcurrent } from '../concurrency.ts';
 import { AnimatedImageError, UnsupportedFormatError, optimizeImage } from './optimize.ts';
 import type { ImageFormat, OptimizeOptions } from './types.ts';
 
@@ -446,6 +445,26 @@ async function walk(dir: string, outRoot: string): Promise<string[]> {
     }
   }
   return files;
+}
+
+/**
+ * Run `worker` over `items` with at most `concurrency` in flight. Kept local
+ * (rather than importing src/engine/concurrency.ts) so this file stays inside
+ * src/engine/image, the tree the published engine package is built from.
+ */
+async function forEachConcurrent<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<void>,
+): Promise<void> {
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (cursor < items.length) {
+      const index = cursor++;
+      await worker(items[index], index);
+    }
+  });
+  await Promise.all(workers);
 }
 
 async function writeAtomic(path: string, bytes: Buffer): Promise<void> {

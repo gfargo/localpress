@@ -13,6 +13,19 @@ export {
   mimeToFormat,
   optimizeImage,
 } from './optimize.ts';
+export {
+  LOCAL_MANIFEST_FILENAME,
+  LocalBatchUsageError,
+  localOutputRelativePath,
+  optimizeLocalFiles,
+} from './local-batch.ts';
+export type {
+  LocalBatchOptions,
+  LocalBatchReport,
+  LocalBatchTotals,
+  LocalFileResult,
+  LocalSkipReason,
+} from './local-batch.ts';
 export { SharpNotInstalledError, isSharpAvailable, loadSharp } from './sharp-loader.ts';
 export { formatToMime, mimeToExtension } from './mime.ts';
 export type {
