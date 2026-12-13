@@ -2,7 +2,7 @@
 
 The image engine from [localpress](https://github.com/gfargo/localpress), as a plain Node library. Bytes go in, optimized bytes and before/after stats come out. It has no WordPress, CLI, config or network code.
 
-It's the same code the `localpress optimize`/`convert`/`resize` commands run. With the default sharp encoder, the same sharp version and the same options, it produces the same bytes. The optional jSquash encoder gives stable bytes on Node; the CLI's x64 builds (Bun) can encode it differently.
+It's the same code the `localpress optimize`/`convert`/`resize` commands run. With the same sharp version and the same options, it produces the same bytes, with the default sharp encoder and with the optional jSquash encoder.
 
 ## Install
 
@@ -43,6 +43,28 @@ console.log(`${before.sizeBytes} → ${after.sizeBytes} bytes`);
 - `AnimatedImageError`: the source is animated and the target can't hold animation (e.g. GIF → JPEG). Animated GIF → WebP stays animated.
 - `UnsupportedFormatError`: the target isn't something the engine can encode (e.g. SVG). Skip the file.
 - `SharpNotInstalledError`: sharp couldn't be loaded. The engine never prompts or installs anything.
+
+### A whole folder: `optimizeLocalFiles`
+
+The same batch runner behind `localpress optimize --input … --out …`: it walks files and folders, mirrors them under `out` (`2024/05/shot.png` → `out/2024/05/shot.png.webp`), skips outputs that are newer than their input and were made with the same options, and reports skips instead of throwing.
+
+```js
+import { optimizeLocalFiles } from '@gfargo/localpress-engine';
+
+const report = await optimizeLocalFiles({
+  inputs: ['public/media/uploads'],
+  out: '.webp-cache',
+  optimize: { toFormat: 'webp', quality: 85 },
+  concurrency: 4,
+});
+console.log(report.totals); // { files, written, skipped, failed, planned, ignored, bytesBefore, bytesAfter, savedBytes }
+for (const r of report.results) {
+  // r.status: 'written' | 'skipped' | 'failed' | 'planned' (dryRun)
+  // r.skipReason: 'up-to-date' | 'animated' | 'unsupported-format' | 'larger-than-input'
+}
+```
+
+Other options: `force` (redo up-to-date files), `dryRun` (plan without encoding or writing), `onResult` (called per file, for progress). A `larger-than-input` result writes nothing: serve the original. `out/.localpress-optimize.json` records the options each output was made with. Only bad arguments throw (`LocalBatchUsageError`: missing input, or `out` equal to an input folder).
 
 Also exported: `mimeToFormat`, `mimeToExtension`, `formatToMime`, `loadSharp`, `isSharpAvailable`, and the `ImageFormat`, `ImageInfo`, `OptimizeOptions`, `OptimizeResult` and `CompressionMode` types.
 

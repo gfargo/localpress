@@ -108,6 +108,9 @@ describe('engine entry exports', () => {
       'AnimatedImageError',
       'UnsupportedFormatError',
       'SharpNotInstalledError',
+      'optimizeLocalFiles',
+      'localOutputRelativePath',
+      'LocalBatchUsageError',
     ]) {
       expect(mod).toHaveProperty(name);
     }

@@ -8,8 +8,8 @@
  *      and an animated GIF to WebP with `node` (no Bun on that side).
  *   4. Run the in-repo engine (src/engine/image) on the same inputs with the
  *      same options under Bun, and require byte-identical output, with the
- *      GIF still animated. (One exception, the jSquash fixture on x64 hosts:
- *      see `bunJsquashUnreliable`.)
+ *      GIF still animated, for the sharp and jSquash encoders alike. Also
+ *      run optimizeLocalFiles over a small folder on Node.
  *   5. Type-check a consumer file against the packed .d.ts.
  *
  * Usage: bun run test:engine-node
@@ -55,15 +55,6 @@ const FIXTURES: { file: string; mime: string; opts: OptimizeOptions; animated?: 
     opts: { toFormat: 'webp', quality: 85, encoder: 'jsquash' },
   },
 ];
-
-/**
- * jSquash under Bun on x64 is not a usable reference: JavaScriptCore runs
- * @jsquash/webp's SIMD WASM build to different bytes than V8 (whose SIMD and
- * scalar builds agree, on x64 and arm64 alike), and under emulation the bytes
- * even vary from call to call. On that host the jSquash cross-runtime byte
- * check is skipped; Node's own jSquash output is still checked for stability.
- */
-const bunJsquashUnreliable = process.arch === 'x64';
 
 const failures: string[] = [];
 function check(ok: boolean, message: string): void {
@@ -161,7 +152,7 @@ try {
     `import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import { optimizeImage, mimeToFormat, AnimatedImageError, UnsupportedFormatError, SharpNotInstalledError } from '@gfargo/localpress-engine';
+import { optimizeImage, optimizeLocalFiles, mimeToFormat, AnimatedImageError, UnsupportedFormatError, SharpNotInstalledError } from '@gfargo/localpress-engine';
 
 if (typeof globalThis.Bun !== 'undefined') throw new Error('running under Bun, expected Node');
 for (const [name, value] of Object.entries({ AnimatedImageError, UnsupportedFormatError, SharpNotInstalledError })) {
@@ -207,7 +198,19 @@ try {
 } catch (err) {
   unsupportedErr = err instanceof UnsupportedFormatError;
 }
-console.log(JSON.stringify({ node: process.version, out, animatedErr, unsupportedErr }));
+// Folder runner: the inputs' directory, mirrored into ./batch-out.
+const { mkdirSync, copyFileSync } = await import('node:fs');
+mkdirSync('batch-in/nested', { recursive: true });
+copyFileSync(inputs[0].path, 'batch-in/nested/shot.png');
+copyFileSync(inputs[2].path, 'batch-in/loop.gif');
+const first = await optimizeLocalFiles({ inputs: ['batch-in'], out: 'batch-out', optimize: { toFormat: 'webp', quality: 85 } });
+const second = await optimizeLocalFiles({ inputs: ['batch-in'], out: 'batch-out', optimize: { toFormat: 'webp', quality: 85 } });
+const batch = {
+  written: first.totals.written,
+  outputs: first.results.map((r) => r.output.slice(r.output.indexOf('batch-out'))).sort(),
+  secondSkips: second.results.map((r) => r.skipReason),
+};
+console.log(JSON.stringify({ node: process.version, out, animatedErr, unsupportedErr, batch }));
 `,
   );
 
@@ -221,6 +224,16 @@ console.log(JSON.stringify({ node: process.version, out, animatedErr, unsupporte
   check(nodeResult.node === nodeVersion, `ran on ${nodeResult.node}`);
   check(nodeResult.animatedErr === true, 'animated GIF → JPEG throws AnimatedImageError');
   check(nodeResult.unsupportedErr === true, 'SVG target throws UnsupportedFormatError');
+  check(
+    nodeResult.batch.written === 2 &&
+      JSON.stringify(nodeResult.batch.outputs) ===
+        JSON.stringify(['batch-out/loop.gif.webp', 'batch-out/nested/shot.png.webp']),
+    `optimizeLocalFiles mirrors a folder (${JSON.stringify(nodeResult.batch.outputs)})`,
+  );
+  check(
+    nodeResult.batch.secondSkips.every((r: string) => r === 'up-to-date'),
+    'optimizeLocalFiles skips up-to-date outputs on a second run',
+  );
 
   // -- 4. Compare with the in-repo engine ----------------------------------------
   console.log('\nComparing with the in-repo engine (Bun)');
@@ -242,13 +255,9 @@ console.log(JSON.stringify({ node: process.version, out, animatedErr, unsupporte
     if (isJsquash) {
       check(nodeOut.stable, `${label}: same bytes on repeated encodes in Node`);
     }
-    if (isJsquash && bunJsquashUnreliable) {
-      console.log(
-        `    - skipped byte comparison: Bun's x64 WASM SIMD output isn't a usable reference (in-repo gave ${local.bytes.length} bytes)`,
-      );
-    } else {
-      check(nodeOut.sha256 === sha256(local.bytes), `${label}: bytes match the in-repo engine`);
-    }
+    // Holds for jSquash too: under Bun on x64 the engine uses @jsquash/webp's
+    // scalar build, whose bytes match V8's (see selectWebpBuild in jsquash.ts).
+    check(nodeOut.sha256 === sha256(local.bytes), `${label}: bytes match the in-repo engine`);
     if (fixture.animated) {
       check(nodeOut.pages > 1 && nodeOut.pages === localPages, `${label}: still animated`);
     }
