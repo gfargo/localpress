@@ -5,6 +5,13 @@ All notable changes to localpress will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.11.0](https://github.com/gfargo/localpress/compare/v2.10.0...v2.11.0) (2026-12-13)
+
+
+### Features
+
+* **optimize:** convert animated GIFs to looping video with --gif-to-video ([#351](https://github.com/gfargo/localpress/issues/351)) ([40dd3b2](https://github.com/gfargo/localpress/commit/40dd3b2e4466e809c2239deac69d09c53eb2867e))
+
 ## [2.10.0](https://github.com/gfargo/localpress/compare/v2.9.0...v2.10.0) (2026-12-13)
 
 

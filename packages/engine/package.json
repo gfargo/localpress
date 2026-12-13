@@ -1,6 +1,6 @@
 {
   "name": "@gfargo/localpress-engine",
-  "version": "2.10.0",
+  "version": "2.11.0",
   "description": "localpress's image engine as a Node library: bytes in, optimized bytes out (sharp, optional jSquash). No WordPress, no CLI.",
   "license": "MIT",
   "author": "Griffen Fargo",
