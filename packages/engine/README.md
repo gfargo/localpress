@@ -2,7 +2,7 @@
 
 The image engine from [localpress](https://github.com/gfargo/localpress), as a plain Node library. Bytes go in, optimized bytes and before/after stats come out. It has no WordPress, CLI, config or network code.
 
-It's the same code the `localpress optimize`/`convert`/`resize` commands run. With the same sharp version and the same options, it produces the same bytes.
+It's the same code the `localpress optimize`/`convert`/`resize` commands run. With the default sharp encoder, the same sharp version and the same options, it produces the same bytes. The optional jSquash encoder gives stable bytes on Node; the CLI's x64 builds (Bun) can encode it differently.
 
 ## Install
 

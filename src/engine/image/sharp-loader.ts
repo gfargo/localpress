@@ -61,7 +61,8 @@ function findSharpInGlobals(): string | null {
 
 /**
  * Load sharp, trying standard resolution first, then well-known global paths.
- * Does NOT prompt for install — use loadSharpWithPrompt() for that.
+ * Does NOT prompt for install — the CLI's loadSharpWithPrompt()
+ * (src/cli/utils/sharp-install.ts) does that.
  */
 export async function loadSharp(): Promise<SharpModule> {
   if (cachedSharp) return cachedSharp;
