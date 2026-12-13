@@ -37,7 +37,7 @@ async function ensureJpeg(): Promise<void> {
   if (!jpegReady) {
     jpegReady = (async () => {
       const [{ init }, wasmBinary] = await Promise.all([
-        import('@jsquash/jpeg/encode'),
+        import('@jsquash/jpeg/encode.js'),
         loadWasmBinary('@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm'),
       ]);
       await init({ wasmBinary });
@@ -50,7 +50,7 @@ let webpReady: Promise<void> | undefined;
 async function ensureWebp(): Promise<void> {
   if (!webpReady) {
     webpReady = (async () => {
-      const [{ init }, useSimd] = await Promise.all([import('@jsquash/webp/encode'), simd()]);
+      const [{ init }, useSimd] = await Promise.all([import('@jsquash/webp/encode.js'), simd()]);
       const wasmBinary = await loadWasmBinary(
         useSimd
           ? '@jsquash/webp/codec/enc/webp_enc_simd.wasm'
@@ -75,7 +75,7 @@ async function ensureAvif(): Promise<void> {
       const useMultiThread = !isRunningInNode && !isRunningInCloudflareWorker && (await threads());
 
       const [{ init }, wasmBinary] = await Promise.all([
-        import('@jsquash/avif/encode'),
+        import('@jsquash/avif/encode.js'),
         loadWasmBinary(
           useMultiThread
             ? '@jsquash/avif/codec/enc/avif_enc_mt.wasm'
