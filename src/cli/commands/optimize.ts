@@ -45,6 +45,7 @@ import { parseAttachmentId, parseAttachmentIds } from '../utils/ids.ts';
 import { error, info, printJson, warn } from '../utils/output.ts';
 import { dryRunPayload, resolveDryRun } from '../utils/run-mode.ts';
 import { getCachedClassification } from './classify.ts';
+import { isLocalFilesMode, runLocalOptimize } from './optimize-local.ts';
 export { mimeToExtension };
 
 /** Source MIME types the optimize pipeline can safely handle. Anything else
@@ -80,7 +81,17 @@ interface OptimizeResultRecord {
 export function registerOptimizeCommand(program: Command): void {
   program
     .command('optimize [ids...]')
-    .description('Compress (and optionally convert) media. Use IDs, --all, or --unoptimized.')
+    .description(
+      'Compress (and optionally convert) media. Use IDs, --all, or --unoptimized — or --input/--out to optimize local files with no WordPress site.',
+    )
+    .option(
+      '--input <paths...>',
+      'local-files mode: files or folders to optimize from disk (no site, no network; needs --out)',
+    )
+    .option(
+      '--out <dir>',
+      'local-files mode: output folder; mirrors the input tree, writing foo.png → foo.png.webp',
+    )
     .option('--all', 'process every attachment in the library (dry-run unless --apply)')
     .option(
       '--unoptimized',
@@ -142,8 +153,26 @@ export function registerOptimizeCommand(program: Command): void {
       '--force',
       'bypass the idempotency skip and re-process even if the output is already up to date',
     )
+    .addHelpText(
+      'after',
+      `
+Local files (no WordPress site, no network):
+  $ localpress optimize --input ./uploads --out ./.webp-cache --to webp --quality 85 --json
+  Mirrors ./uploads under ./.webp-cache, appending the new extension (blog/a.png →
+  blog/a.png.webp). Skips outputs newer than their input (--force redoes them), and
+  reports — without failing — animated GIFs to a still format, SVGs, and results that
+  would be larger than the original (the original is kept, nothing is written).
+`,
+    )
     .action(async (idStrs: string[], options, cmd: Command) => {
       const parentOpts = program.opts();
+
+      // Local-files mode: never load the site config or touch the network.
+      if (isLocalFilesMode(options)) {
+        await runLocalOptimize(idStrs, options, cmd, parentOpts);
+        return;
+      }
+
       const config = await loadConfig();
       const site = resolveActiveSite(config, parentOpts.site);
       const resolver = new AdapterResolver(site);

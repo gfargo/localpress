@@ -114,6 +114,9 @@ localpress a11y
 
 # CI budget gate: fail if unoptimized media exceeds 50 MB
 localpress audit --json --max-unoptimized-bytes 50000000
+
+# Convert a local folder to WebP during a site build (no WordPress needed)
+localpress optimize --input ./uploads --out ./.webp-cache --to webp
 ```
 
 ---
@@ -155,6 +158,34 @@ jobs:
 Exit code **7** causes the step (and therefore the job) to fail, surfacing the
 overage in your PR checks or scheduled run.  Combine with `--all-sites` to gate
 across every configured site at once.
+
+## Optimize local files in a build (no WordPress)
+
+`optimize` also works on plain files, with no site configured and no network
+access. Point it at a folder and an output folder; it mirrors the tree and
+writes the converted copies there:
+
+```bash
+localpress optimize --input ./public/media/uploads --out ./.webp-cache --to webp --quality 85 --json
+```
+
+- `uploads/2024/05/shot.png` becomes `.webp-cache/2024/05/shot.png.webp`. The
+  target extension is appended, so `foo.png` and `foo.jpg` don't collide and
+  the converted path can be derived from the original one.
+- Files whose output is newer than the input (and was made with the same
+  options) are skipped, so repeat builds only convert what changed. `--force`
+  redoes everything.
+- Animated GIFs stay animated as WebP. Animated GIFs to a still format, SVGs,
+  and outputs that would be larger than the original are skipped and reported
+  without failing the run. For the larger-output case nothing is written, so
+  serve the original.
+- `--json` reports each file's input, output, before/after bytes and skip
+  reason, plus totals. The exit code is non-zero only when a file actually
+  fails.
+
+`--to`, `--quality`, `--mode`, `--max-width`, `--max-height`, `--encoder`,
+`--target-size` and `--strip-metadata` work as they do for WordPress media.
+Run `localpress optimize --help` for the full list.
 
 ## 39+ commands
 
