@@ -804,10 +804,20 @@ export function registerTools(server: McpServer): void {
     {
       title: 'Optimize images',
       description:
-        'Compress images using the local image engine. Bulk modes (--unoptimized, --all) are dry-run by default; pass apply=true to execute.',
+        'Compress images using the local image engine. Bulk modes (--unoptimized, --all) are dry-run by default; pass apply=true to execute. With input+out it optimizes local files instead (no site, no network): mirrors the input tree under out, writing foo.png as foo.png.webp, skipping up-to-date outputs, SVGs, animated-to-still conversions and larger results.',
       inputSchema: {
         ...commonSiteArg,
         ids: z.array(z.number().int().positive()).optional().describe('Specific attachment IDs'),
+        input: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'Local-files mode: files or folders to optimize from disk (requires out; no WordPress site involved)',
+          ),
+        out: z
+          .string()
+          .optional()
+          .describe('Local-files mode: output folder that mirrors the input tree'),
         unoptimized: z.boolean().optional().describe('Process all unoptimized items'),
         all: z.boolean().optional().describe('Process every attachment'),
         quality: z.number().int().min(1).max(100).optional(),
@@ -871,6 +881,10 @@ export function registerTools(server: McpServer): void {
       const a = args as ArgMap;
       const argv = ['optimize'];
       ids(argv, a.ids);
+      if (Array.isArray(a.input) && a.input.length > 0) {
+        argv.push('--input', ...(a.input as string[]));
+      }
+      opt(argv, '--out', a.out);
       flag(argv, '--unoptimized', a.unoptimized);
       flag(argv, '--all', a.all);
       opt(argv, '--quality', a.quality);

@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -330,4 +330,31 @@ describe('mcp server', () => {
       await close();
     }
   }, 30_000);
+
+  test('optimize tool runs local-files mode (input/out) with no site configured', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'localpress-mcp-local-'));
+    const src = join(work, 'in');
+    const out = join(work, 'out');
+    mkdirSync(src);
+    copyFileSync(
+      join(import.meta.dir, '..', 'fixtures', 'local-files', 'animated.gif'),
+      join(src, 'loop.gif'),
+    );
+    const { client, close } = await connectClient();
+    try {
+      const result = await client.callTool({
+        name: 'optimize',
+        arguments: { input: [src], out, to: 'webp' },
+      });
+      expect(result.isError).toBeFalsy();
+      const text = (result.content as Array<{ type: string; text?: string }>)
+        .map((c) => c.text ?? '')
+        .join('\n');
+      expect(JSON.parse(text).mode).toBe('local');
+      expect(existsSync(join(out, 'loop.gif.webp'))).toBe(true);
+    } finally {
+      await close();
+      rmSync(work, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

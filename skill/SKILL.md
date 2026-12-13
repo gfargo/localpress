@@ -414,6 +414,60 @@ When a result changed the file's format via WP-CLI replace-in-place (e.g. PNG �
 
 `convert`, `resize`, `remove-bg`, and `regenerate` follow the same shape (see [Dry-run output contract](#dry-run-output-contract)).
 
+#### Local files (no WordPress site)
+
+`optimize --input <paths...> --out <dir>` runs the same image engine over files and folders on disk. It never loads the site config, doesn't need `localpress init`, and makes no network call, so a static-site build can call the binary over a folder of uploads. It accepts `--to`, `--quality`, `--mode`, `--max-width`, `--max-height`, `--encoder`, `--target-size`, `--strip-metadata`/`--no-strip-metadata`, and `--force`. WordPress-only flags (`--all`, `--unoptimized`, IDs, `--profile`, `--keep-original`, `--preview`, …) are a usage error (exit 2) with `--input`.
+
+```bash
+localpress optimize --input ./public/uploads --out ./.webp-cache --to webp --quality 85 --json
+```
+
+- **Output names** mirror the input tree and append the target extension: `2024/05/shot.png` → `<out>/2024/05/shot.png.webp` (so `foo.png` and `foo.jpg` never collide). When the format doesn't change, the name is kept (`foo.webp` → `<out>/foo.webp`).
+- **Incremental:** a file is skipped (`up-to-date`) when its output exists and is at least as new as the input and was made with the same options. `--force` redoes it. `<out>/.localpress-optimize.json` records the options per output.
+- **Skips, not failures:** `animated` (animated GIF to jpeg/png/avif; to webp it stays animated), `unsupported-format` (SVG, BMP, TIFF, ICO), `larger-than-input` (nothing is written; use the original). Non-image files are counted in `totals.ignored`.
+- **Runs by default** (it only writes inside `--out`); `--dry-run` plans without encoding or writing.
+- **Exit codes:** 0 unless a file failed to decode/encode/write (1); bad flags or a missing input exit 2.
+
+```json
+{
+  "mode": "local",
+  "out": "/abs/.webp-cache",
+  "options": { "toFormat": "webp", "quality": 85, "stripMetadata": true, "encoder": "sharp" },
+  "totals": { "files": 3, "written": 2, "skipped": 1, "failed": 0, "planned": 0, "ignored": 0, "bytesBefore": 1048576, "bytesAfter": 262144, "savedBytes": 786432 },
+  "results": [
+    {
+      "input": "/abs/public/uploads/2024/05/shot.png",
+      "output": "/abs/.webp-cache/2024/05/shot.png.webp",
+      "relativePath": "2024/05/shot.png",
+      "status": "written",
+      "bytesBefore": 524288,
+      "bytesAfter": 131072,
+      "savedBytes": 393216,
+      "savedRatio": 0.75,
+      "format": "webp",
+      "durationMs": 120,
+      "appliedSteps": ["auto-rotate", "strip-metadata", "webp(q=85, lossy, effort=6)"],
+      "finalQuality": 85
+    },
+    {
+      "input": "/abs/public/uploads/logo.svg",
+      "output": "/abs/.webp-cache/logo.svg",
+      "relativePath": "logo.svg",
+      "status": "skipped",
+      "skipReason": "unsupported-format",
+      "message": "Unsupported image format: svg",
+      "bytesBefore": 2048,
+      "bytesAfter": null,
+      "savedBytes": null,
+      "savedRatio": null,
+      "durationMs": 0
+    }
+  ]
+}
+```
+
+`status` is `written`, `skipped`, `failed` (with `message`), or `planned` (dry-run). `up-to-date` skips carry the existing output's `bytesAfter`/`savedBytes`; `totals.bytesBefore`/`bytesAfter`/`savedBytes` count only files written in this run. With `--dry-run --json` the same report is wrapped in the shared dry-run shape: `{ "dryRun": true, "changes": { "operation": "optimize.local", "count": 1, "items": [{ "input": "…", "output": "…" }] }, "mode": "local", … }`.
+
 ```bash
 # Generate alt text for specific attachments (requires Ollama running locally)
 localpress caption 123 124 --json
