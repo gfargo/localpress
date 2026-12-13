@@ -7,7 +7,8 @@ name: Release Please
 # package.json + CHANGELOG.md. Merging that PR:
 #   - creates the git tag (vX.Y.Z) and a GitHub Release with generated notes,
 #   - sets release_created=true, which triggers the reusable build below to
-#     attach the platform binaries and update the Homebrew formula.
+#     attach the platform binaries, update the Homebrew formula and publish
+#     the engine package (@gfargo/localpress-engine) to npm.
 #
 # Versioning follows semver from conventional-commit prefixes:
 #   fix:      -> patch (x.y.Z)
@@ -45,6 +46,10 @@ jobs:
     name: Build & publish
     needs: release-please
     if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    # id-token lets release-build.yml publish the engine to npm with provenance.
+    permissions:
+      contents: write
+      id-token: write
     uses: ./.github/workflows/release-build.yml
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}

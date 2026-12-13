@@ -222,7 +222,7 @@ Local files (no WordPress site, no network):
 
       // Preload sharp (with auto-install prompt if missing).
       try {
-        const { loadSharpWithPrompt } = await import('../../engine/image/sharp-loader.ts');
+        const { loadSharpWithPrompt } = await import('../utils/sharp-install.ts');
         await loadSharpWithPrompt({
           autoYes: Boolean(parentOpts.yes),
           noPrompt: Boolean(parentOpts.json) || Boolean(parentOpts.quiet),

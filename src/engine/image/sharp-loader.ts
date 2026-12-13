@@ -1,12 +1,16 @@
 /**
- * Sharp loader with smart path discovery and auto-install.
+ * Sharp loader with smart path discovery.
  *
  * Sharp is a native module (libvips bindings) that can't be bundled into
- * Bun's compiled single-file binaries. This loader finds sharp in three ways:
+ * Bun's compiled single-file binaries. This loader finds sharp in two ways:
  *
  *   1. Standard module resolution (works in dev mode / local node_modules)
  *   2. Well-known global paths (Bun, npm, Homebrew, yarn globals)
- *   3. Auto-install prompt (offers to run `bun install -g sharp` on first use)
+ *
+ * It never prompts or installs anything: this module is part of the
+ * standalone engine package (`@gfargo/localpress-engine`), so it must not
+ * import CLI code. The CLI's interactive auto-install lives in
+ * `src/cli/utils/sharp-install.ts`.
  *
  * Results are cached — the module resolution only happens once per process.
  */
@@ -14,7 +18,6 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { info } from '../../cli/utils/output.ts';
 
 // biome-ignore lint/suspicious/noExplicitAny: sharp's type export varies by version
 type SharpModule = any;
@@ -58,7 +61,8 @@ function findSharpInGlobals(): string | null {
 
 /**
  * Load sharp, trying standard resolution first, then well-known global paths.
- * Does NOT prompt for install — use loadSharpWithPrompt() for that.
+ * Does NOT prompt for install — the CLI's loadSharpWithPrompt()
+ * (src/cli/utils/sharp-install.ts) does that.
  */
 export async function loadSharp(): Promise<SharpModule> {
   if (cachedSharp) return cachedSharp;
@@ -85,6 +89,14 @@ export async function loadSharp(): Promise<SharpModule> {
   }
 
   throw new SharpNotInstalledError();
+}
+
+/**
+ * Forget the cached module so the next loadSharp() resolves again
+ * (used after a global install).
+ */
+export function resetSharpCache(): void {
+  cachedSharp = null;
 }
 
 /**
@@ -117,105 +129,4 @@ export class SharpNotInstalledError extends Error {
     );
     this.name = 'SharpNotInstalledError';
   }
-}
-
-/**
- * Install sharp globally via bun or npm.
- * Returns true on success, false on failure.
- */
-export async function installSharpGlobally(): Promise<boolean> {
-  const { spawn } = await import('node:child_process');
-
-  // Prefer bun if available, fall back to npm.
-  const installer = await detectPackageManager();
-  if (!installer) return false;
-
-  return new Promise((resolve) => {
-    const args = installer === 'bun' ? ['install', '-g', 'sharp'] : ['install', '-g', 'sharp'];
-
-    const proc = spawn(installer, args, { stdio: 'inherit' });
-    proc.on('error', () => resolve(false));
-    proc.on('close', (code) => {
-      if (code === 0) {
-        // Invalidate cache so next loadSharp() re-discovers it.
-        cachedSharp = null;
-      }
-      resolve(code === 0);
-    });
-  });
-}
-
-async function detectPackageManager(): Promise<'bun' | 'npm' | null> {
-  const { spawnSync } = await import('node:child_process');
-
-  // Check bun first (our preferred runtime).
-  try {
-    const result = spawnSync('bun', ['--version'], { stdio: 'ignore' });
-    if (result.status === 0) return 'bun';
-  } catch {
-    // Not installed.
-  }
-
-  // Fall back to npm.
-  try {
-    const result = spawnSync('npm', ['--version'], { stdio: 'ignore' });
-    if (result.status === 0) return 'npm';
-  } catch {
-    // Not installed.
-  }
-
-  return null;
-}
-
-/**
- * Load sharp, and if not installed, prompt the user to auto-install it.
- * Respects --yes and --quiet global flags.
- *
- * Returns the loaded sharp module, or throws if installation was declined/failed.
- */
-export async function loadSharpWithPrompt(opts: {
-  /** Skip the prompt and auto-install (e.g. from --yes flag). */
-  autoYes?: boolean;
-  /** Suppress prompts entirely — just throw if not found (e.g. from --json or --quiet). */
-  noPrompt?: boolean;
-}): Promise<SharpModule> {
-  try {
-    return await loadSharp();
-  } catch (err) {
-    if (!(err instanceof SharpNotInstalledError)) throw err;
-
-    // --yes wins even when --json/--quiet also set noPrompt.
-    let shouldInstall = opts.autoYes ?? false;
-    if (!shouldInstall) {
-      if (opts.noPrompt) throw err;
-      shouldInstall = await promptYesNo(
-        '\nsharp is not installed. Image processing requires it.\nInstall now? [y/N]',
-      );
-    }
-
-    if (!shouldInstall) {
-      throw err;
-    }
-
-    info('\nInstalling sharp (this may take a minute)...\n');
-    const success = await installSharpGlobally();
-
-    if (!success) {
-      throw new Error(
-        'Failed to install sharp automatically.\n' +
-          'Please install manually: bun install -g sharp',
-      );
-    }
-
-    info('\nSharp installed. Retrying operation...\n');
-    return await loadSharp();
-  }
-}
-
-/**
- * y/N prompt — delegates to the shared prompt util which uses readline.
- */
-async function promptYesNo(message: string): Promise<boolean> {
-  const { promptYesNo: sharedPrompt } = await import('../../cli/utils/prompt.ts');
-  return sharedPrompt(message);
 }
