@@ -14,7 +14,7 @@
 class Localpress < Formula
   desc "Local-compute WordPress media optimization. Your laptop, your library."
   homepage "https://github.com/gfargo/localpress"
-  version "2.9.0"
+  version "2.10.0"
   license "MIT"
 
   # Bun is required at runtime but not declared as a Homebrew dependency
@@ -24,22 +24,22 @@ class Localpress < Formula
   on_macos do
     on_arm do
       url "https://github.com/gfargo/localpress/releases/download/v#{version}/localpress-darwin-arm64.tar.gz"
-      sha256 "9f562c5ca2677627cda0b555b14031fce1a5672265001350ffe0b118bdff4a27"
+      sha256 "1780c87f50a9eade1fea70d90697feefefcf11e655076857d8b9f6cc1e3de604"
     end
     on_intel do
       url "https://github.com/gfargo/localpress/releases/download/v#{version}/localpress-darwin-x64.tar.gz"
-      sha256 "6d74241226900d4ca5d8a2d88b37914783a84ff756221b266ffd31605b6cde54"
+      sha256 "79d527424ad0ea25a979fc87e427e8d386db2e577277a99f006ad760d311cd81"
     end
   end
 
   on_linux do
     on_arm do
       url "https://github.com/gfargo/localpress/releases/download/v#{version}/localpress-linux-arm64.tar.gz"
-      sha256 "786b86b7799037d34cc783dff8953d085dce842a642854fb781f853b53626016"
+      sha256 "367191a83ce4dfaa3a41366713f2adb616ac28969a06e42a1b181a5950639fdb"
     end
     on_intel do
       url "https://github.com/gfargo/localpress/releases/download/v#{version}/localpress-linux-x64.tar.gz"
-      sha256 "4d490cf4054443259696a36c3ac903ddc74b4873718a8f121c392e9fc0f7428c"
+      sha256 "f70257e994f123cb3abeaca5ce400115a77399b40ae2ad73eca625e0522b3dc6"
     end
   end
 
