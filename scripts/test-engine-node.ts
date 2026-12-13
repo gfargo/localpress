@@ -9,7 +9,10 @@
  *   4. Run the in-repo engine (src/engine/image) on the same inputs with the
  *      same options under Bun, and require byte-identical output, with the
  *      GIF still animated, for the sharp and jSquash encoders alike. Also
- *      run optimizeLocalFiles over a small folder on Node.
+ *      run optimizeLocalFiles over a small folder on Node, with and without
+ *      `gifToVideo` (animated GIF → MP4 + poster through the system ffmpeg;
+ *      skipped with a note when ffmpeg isn't installed, unless
+ *      LOCALPRESS_REQUIRE_FFMPEG=1).
  *   5. Type-check a consumer file against the packed .d.ts.
  *
  * Usage: bun run test:engine-node
@@ -19,6 +22,8 @@
  *   ENGINE_NODE_MAJOR  required Node major version (default: 22; "any" to skip)
  *   ENGINE_SHARP       sharp version to install (default: the repo's installed sharp)
  *   ENGINE_KEEP_TMP=1  keep the throwaway project for inspection
+ *   LOCALPRESS_REQUIRE_FFMPEG=1  fail instead of skipping the video checks
+ *                      when ffmpeg is missing
  */
 
 import { createHash } from 'node:crypto';
@@ -27,6 +32,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { optimizeImage } from '../src/engine/image/optimize.ts';
 import type { OptimizeOptions } from '../src/engine/image/types.ts';
+import { isFfmpegAvailable } from '../src/engine/image/video.ts';
 
 const root = resolve(import.meta.dir, '..');
 const pkgDir = join(root, 'packages', 'engine');
@@ -152,10 +158,10 @@ try {
     `import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import { optimizeImage, optimizeLocalFiles, mimeToFormat, AnimatedImageError, UnsupportedFormatError, SharpNotInstalledError } from '@gfargo/localpress-engine';
+import { optimizeImage, optimizeLocalFiles, mimeToFormat, AnimatedImageError, UnsupportedFormatError, SharpNotInstalledError, FfmpegUnavailableError, isFfmpegAvailable, readGifInfo } from '@gfargo/localpress-engine';
 
 if (typeof globalThis.Bun !== 'undefined') throw new Error('running under Bun, expected Node');
-for (const [name, value] of Object.entries({ AnimatedImageError, UnsupportedFormatError, SharpNotInstalledError })) {
+for (const [name, value] of Object.entries({ AnimatedImageError, UnsupportedFormatError, SharpNotInstalledError, FfmpegUnavailableError })) {
   if (typeof value !== 'function') throw new Error(name + ' is not exported');
 }
 if (mimeToFormat('image/png') !== 'png') throw new Error('mimeToFormat broken');
@@ -210,13 +216,47 @@ const batch = {
   outputs: first.results.map((r) => r.output.slice(r.output.indexOf('batch-out'))).sort(),
   secondSkips: second.results.map((r) => r.skipReason),
 };
-console.log(JSON.stringify({ node: process.version, out, animatedErr, unsupportedErr, batch }));
+
+// Animated GIF → MP4 + poster (system ffmpeg), when the caller says it's there.
+const rel = (p, dir) => (p ? p.slice(p.indexOf(dir)) : p);
+let video = null;
+if (process.argv[3] === '1') {
+  const report = await optimizeLocalFiles({ inputs: ['batch-in'], out: 'video-out', optimize: { toFormat: 'webp', quality: 85 }, gifToVideo: {} });
+  const r = report.results.find((x) => x.relativePath === 'loop.gif');
+  const png = report.results.find((x) => x.relativePath !== 'loop.gif');
+  const bytes = readFileSync(r.output);
+  video = {
+    available: await isFfmpegAvailable(),
+    status: r.status,
+    format: r.format,
+    output: rel(r.output, 'video-out'),
+    poster: rel(r.video?.poster, 'video-out'),
+    posterFormat: r.video?.poster ? (await sharp(readFileSync(r.video.poster)).metadata()).format : null,
+    width: r.video?.width,
+    height: r.video?.height,
+    gifWidth: readGifInfo(readFileSync('batch-in/loop.gif')).width,
+    mimeType: r.video?.mimeType,
+    ftyp: bytes.subarray(4, 8).toString('latin1'),
+    bytesBefore: r.bytesBefore,
+    bytesAfter: r.bytesAfter,
+    stillOutput: rel(png.output, 'video-out'),
+  };
+}
+const missing = await optimizeLocalFiles({ inputs: ['batch-in/loop.gif'], out: 'missing-out', optimize: { toFormat: 'webp' }, gifToVideo: { ffmpegPath: '/nonexistent/ffmpeg' } });
+const noFfmpeg = { skipReason: missing.results[0].skipReason, failed: missing.totals.failed };
+console.log(JSON.stringify({ node: process.version, out, animatedErr, unsupportedErr, batch, video, noFfmpeg }));
 `,
   );
 
+  const hasFfmpeg = await isFfmpegAvailable('mp4');
+  if (!hasFfmpeg && process.env.LOCALPRESS_REQUIRE_FFMPEG === '1') {
+    throw new Error('ffmpeg with libx264 not found, and LOCALPRESS_REQUIRE_FFMPEG=1');
+  }
   console.log('\nConverting with node');
   const nodeResult = JSON.parse(
-    run([nodeBin, 'run.mjs', JSON.stringify(inputs)], app, { PATH: pathWithNode })
+    run([nodeBin, 'run.mjs', JSON.stringify(inputs), hasFfmpeg ? '1' : '0'], app, {
+      PATH: pathWithNode,
+    })
       .trim()
       .split('\n')
       .pop() as string,
@@ -234,6 +274,37 @@ console.log(JSON.stringify({ node: process.version, out, animatedErr, unsupporte
     nodeResult.batch.secondSkips.every((r: string) => r === 'up-to-date'),
     'optimizeLocalFiles skips up-to-date outputs on a second run',
   );
+  check(
+    nodeResult.noFfmpeg.skipReason === 'ffmpeg-unavailable' && nodeResult.noFfmpeg.failed === 0,
+    `gifToVideo without ffmpeg skips the GIF (${JSON.stringify(nodeResult.noFfmpeg)})`,
+  );
+  if (nodeResult.video) {
+    const v = nodeResult.video;
+    console.log(
+      `  gifToVideo: loop.gif ${v.bytesBefore} → ${v.bytesAfter} bytes MP4, ${v.width}×${v.height}`,
+    );
+    check(v.available === true, 'isFfmpegAvailable() is true on Node');
+    check(
+      v.status === 'written' &&
+        v.format === 'mp4' &&
+        v.output === 'video-out/loop.gif.mp4' &&
+        v.ftyp === 'ftyp' &&
+        v.mimeType === 'video/mp4',
+      `gifToVideo writes loop.gif.mp4 (${JSON.stringify(v)})`,
+    );
+    check(
+      v.poster === 'video-out/loop.gif.poster.webp' && v.posterFormat === 'webp',
+      'gifToVideo writes a WebP poster',
+    );
+    check(v.width === v.gifWidth + (v.gifWidth % 2) && v.height > 0, 'video size is reported');
+    check(v.bytesAfter < v.bytesBefore, 'MP4 is smaller than the GIF');
+    check(
+      v.stillOutput === 'video-out/nested/shot.png.webp',
+      'stills still go to WebP alongside gifToVideo',
+    );
+  } else {
+    console.log('  (ffmpeg not installed: skipped the gifToVideo checks)');
+  }
 
   // -- 4. Compare with the in-repo engine ----------------------------------------
   console.log('\nComparing with the in-repo engine (Bun)');
@@ -267,15 +338,17 @@ console.log(JSON.stringify({ node: process.version, out, animatedErr, unsupporte
   console.log('\nType-checking a consumer against the packed .d.ts');
   writeFileSync(
     join(app, 'check.ts'),
-    `import { optimizeImage, AnimatedImageError, type OptimizeOptions, type OptimizeResult } from '@gfargo/localpress-engine';
+    `import { optimizeImage, AnimatedImageError, type OptimizeOptions, type OptimizeResult, type LocalFileResult, type LocalVideoInfo } from '@gfargo/localpress-engine';
 const opts: OptimizeOptions = { toFormat: 'webp', quality: 85 };
 const result: OptimizeResult = await optimizeImage(Buffer.from([]), 'image/png', opts);
 const n: number = result.after.sizeBytes;
 const e: Error = new AnimatedImageError('gif', 'jpeg');
+const v: LocalVideoInfo | undefined = ({} as LocalFileResult).video;
+const w: number | undefined = v?.width;
 // Fails (unused directive) if the .d.ts imports don't resolve and everything is \`any\`.
 // @ts-expect-error sizeBytes is a number
 const s: string = result.after.sizeBytes;
-export { n, e, s };
+export { n, e, s, w };
 `,
   );
   run(

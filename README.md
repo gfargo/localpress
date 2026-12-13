@@ -187,6 +187,43 @@ localpress optimize --input ./public/media/uploads --out ./.webp-cache --to webp
 `--target-size` and `--strip-metadata` work as they do for WordPress media.
 Run `localpress optimize --help` for the full list.
 
+### Animated GIFs → video
+
+Animated WebP is still a heavy way to ship a screen recording. Add
+`--gif-to-video` and animated GIFs become muted, looping H.264 MP4s instead,
+while stills (including single-frame GIFs) keep going to `--to`:
+
+```bash
+localpress optimize --input ./public/media/uploads --out ./.webp-cache --to webp --gif-to-video --json
+```
+
+- `blog/loop.gif` becomes `.webp-cache/blog/loop.gif.mp4`, plus a first-frame
+  poster at `.webp-cache/blog/loop.gif.poster.webp`. Each result's `video` field
+  has `width`, `height`, `mimeType` and `poster`: what a page needs to swap the
+  `<img>` for
+  `<video autoplay muted loop playsinline width="…" height="…" poster="…">`.
+  (Motion longer than 5 seconds needs a pause control under WCAG 2.2.2.)
+- MP4/H.264 (`yuv420p`, `+faststart`) is the default because it plays in every
+  browser. `--gif-to-video webm` writes VP9 WebM instead, which is often
+  smaller but not universal. `--video-crf <n>` trades size for quality (default
+  23 for MP4, 31 for WebM; lower is better and larger).
+- Transparency is flattened onto `--video-background` (default `#ffffff`), and
+  an odd width or height is padded by one pixel, because H.264 in `yuv420p`
+  needs even dimensions and has no alpha. `--max-width`/`--max-height` scale
+  the video too. `--no-video-poster` skips the poster.
+- The same rules apply as for images: up-to-date videos are skipped, and a
+  video that isn't smaller than its GIF is reported as `larger-than-input` and
+  not written (any stale one is deleted), so the GIF is served as is.
+- It needs the `ffmpeg` binary, built with libx264 (MP4) or libvpx-vp9 (WebM),
+  on `PATH` or in `LOCALPRESS_FFMPEG`: `brew install ffmpeg`, or
+  `apt-get install ffmpeg` on Debian/Ubuntu. The CLI exits 1 with that hint when
+  it's missing. ffmpeg is spawned, not bundled.
+
+On the 67 animated GIFs of one real site (23.1 MB), the 49 that animated WebP
+could shrink went from 10.4 MB as WebP to 5.2 MB as MP4. Over all 67, the bytes
+served dropped from 13.2 MB (WebP where smaller, else GIF) to 6.8 MB (MP4 where
+smaller, else GIF).
+
 ## Use the engine in a build
 
 The image engine behind `optimize`/`convert`/`resize` is published on its own as
@@ -208,7 +245,9 @@ await writeFile(src.replace(/\.png$/, '.webp'), bytes); // animated GIF → WebP
 With the same sharp version and options, the default sharp encoder writes the same bytes as
 `localpress optimize`.
 It also exports `optimizeLocalFiles`, the folder runner behind `optimize --input/--out` above,
-for builds that would rather call a function than spawn the binary.
+for builds that would rather call a function than spawn the binary. Its `gifToVideo` option is
+`--gif-to-video` (needs the system `ffmpeg`; see the
+[engine README](packages/engine/README.md#animated-gifs--video-giftovideo)).
 
 ## 39+ commands
 

@@ -43,6 +43,7 @@ You're picking up `localpress` at **v2.8.0**. All 39 CLI commands are implemente
 - Optional system Python rembg via `--rembg` flag
 - Browser-based preview for `optimize` and `remove-bg` (`--preview` flag) — local Bun HTTP server with before/after comparison, parameter adjustment, and one-click upload to WordPress
 - `--target-size` binary-searches quality to hit a file-size budget
+- `optimize --input … --out … --gif-to-video` turns animated GIFs into muted looping MP4/H.264 (or WebM/VP9) + a WebP poster via the **system `ffmpeg`** (spawned, detected at runtime, never bundled; `src/engine/image/video.ts`)
 
 **AI vision suite (local Ollama, no cloud API, no credits):**
 

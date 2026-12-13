@@ -24,8 +24,21 @@ export type {
   LocalBatchReport,
   LocalBatchTotals,
   LocalFileResult,
+  LocalGifVideoOptions,
   LocalSkipReason,
+  LocalVideoInfo,
 } from './local-batch.ts';
+export {
+  DEFAULT_VIDEO_CRF,
+  FfmpegUnavailableError,
+  convertGifToVideo,
+  isFfmpegAvailable,
+  probeFfmpeg,
+  videoDimensions,
+} from './video.ts';
+export type { FfmpegInfo, GifToVideoOptions, GifToVideoResult, VideoFormat } from './video.ts';
+export { readGifInfo } from './gif.ts';
+export type { GifInfo } from './gif.ts';
 export { SharpNotInstalledError, isSharpAvailable, loadSharp } from './sharp-loader.ts';
 export { formatToMime, mimeToExtension } from './mime.ts';
 export type {
