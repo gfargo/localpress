@@ -45,5 +45,13 @@
   },
   "organizeImports": {
     "enabled": true
-  }
+  },
+  "overrides": [
+    {
+      "include": ["packages/engine/package.json"],
+      "formatter": {
+        "enabled": false
+      }
+    }
+  ]
 }
