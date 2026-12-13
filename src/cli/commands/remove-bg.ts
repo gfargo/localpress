@@ -111,7 +111,7 @@ export function registerRemoveBgCommand(program: Command): void {
       // Skip for --rembg mode since that uses system Python, not sharp.
       if (!options.rembg) {
         try {
-          const { loadSharpWithPrompt } = await import('../../engine/image/sharp-loader.ts');
+          const { loadSharpWithPrompt } = await import('../utils/sharp-install.ts');
           await loadSharpWithPrompt({
             autoYes: Boolean(parentOpts.yes),
             noPrompt: Boolean(parentOpts.json) || Boolean(parentOpts.quiet),

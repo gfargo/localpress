@@ -233,9 +233,8 @@ export function registerDoctorCommand(program: Command): void {
           // If --fix is passed, try to auto-install.
           if (options.fix) {
             info('sharp is not installed. Installing now...');
-            const { installSharpGlobally, loadSharp } = await import(
-              '../../engine/image/sharp-loader.ts'
-            );
+            const { installSharpGlobally } = await import('../utils/sharp-install.ts');
+            const { loadSharp } = await import('../../engine/image/sharp-loader.ts');
             const ok = await installSharpGlobally();
             if (ok) {
               try {
