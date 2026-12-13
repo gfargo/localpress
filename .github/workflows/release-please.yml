@@ -22,6 +22,16 @@ name: Release Please
 on:
   push:
     branches: [main]
+  # Publish @gfargo/localpress-engine for an existing tag without cutting a
+  # release (e.g. a publish that failed or was skipped). It runs from this
+  # workflow because npm's trusted publisher is configured for
+  # release-please.yml.
+  workflow_dispatch:
+    inputs:
+      publish_engine_tag:
+        description: Release tag to publish to npm (e.g. v2.10.0)
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -30,6 +40,7 @@ permissions:
 jobs:
   release-please:
     name: Release PR / tag
+    if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
@@ -46,7 +57,7 @@ jobs:
     name: Build & publish
     needs: release-please
     if: ${{ needs.release-please.outputs.release_created == 'true' }}
-    # id-token lets release-build.yml publish the engine to npm with provenance.
+    # id-token lets release-build.yml publish the engine to npm (trusted publishing).
     permissions:
       contents: write
       id-token: write
@@ -70,3 +81,13 @@ jobs:
     steps:
       - name: Trigger Vercel deploy hook
         run: curl -s -X POST "${{ secrets.VERCEL_DEPLOY_HOOK }}"
+
+  publish-engine:
+    name: Publish engine (manual)
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/publish-engine.yml
+    with:
+      tag: ${{ inputs.publish_engine_tag }}
