@@ -206,6 +206,8 @@ await writeFile(src.replace(/\.png$/, '.webp'), bytes); // animated GIF → WebP
 ```
 
 With the same sharp version and options it writes the same bytes as `localpress optimize`.
+It also exports `optimizeLocalFiles`, the folder runner behind `optimize --input/--out` above,
+for builds that would rather call a function than spawn the binary.
 
 ## 39+ commands
 

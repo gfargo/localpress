@@ -36,7 +36,15 @@ if (tsc.exitCode !== 0) {
 
 // Guard: the entry must compile only engine files. tsc would happily follow
 // an import into src/cli and emit it, so check the output tree explicitly.
-const allowed = new Set(['index', 'jsquash', 'mime', 'optimize', 'sharp-loader', 'types']);
+const allowed = new Set([
+  'index',
+  'jsquash',
+  'local-batch',
+  'mime',
+  'optimize',
+  'sharp-loader',
+  'types',
+]);
 const emitted = readdirSync(distDir);
 for (const file of emitted) {
   const base = file.replace(/\.d\.ts$|\.js$/, '');
