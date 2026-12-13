@@ -308,13 +308,18 @@ the allowed `types` in `pr-title-lint.yml`).
 ### The pieces
 
 - **`.github/workflows/release-please.yml`** — runs on push to `main`; maintains
-  the Release PR and, on merge, tags + calls the build.
+  the Release PR and, on merge, tags + calls the build. Its manual
+  `workflow_dispatch` (input `publish_engine_tag`) re-publishes the engine for an
+  existing tag without cutting a release.
 - **`.github/workflows/release-build.yml`** — reusable (`workflow_call`) build +
   publish + Homebrew pipeline, parameterized by tag. Single source of truth for
   "what a release produces."
 - **`.github/workflows/release.yml`** — manual fallback. Push a `v*` tag by hand
   (`git tag -a v2.2.0 -m v2.2.0 && git push origin v2.2.0`) and it runs the same
   `release-build.yml`. Use only if the automated flow is wedged.
+- **`.github/workflows/publish-engine.yml`** — reusable npm publish of
+  `packages/engine` (`@gfargo/localpress-engine`) for a tag, via npm trusted
+  publishing (OIDC). No npm token exists or is needed.
 - **`.github/workflows/pr-title-lint.yml`** — conventional-commit check on PR
   titles (accurate versioning depends on it, since we squash-merge).
 - **`release-please-config.json`** — bump rules, changelog sections, tag format
@@ -336,6 +341,12 @@ the allowed `types` in `pr-title-lint.yml`).
 - **`HOMEBREW_TAP_TOKEN`** (repo secret, PAT with `repo` scope on
   `gfargo/homebrew-tap`) must be present or the tap-push step no-ops (the Release
   itself still succeeds).
+- **npm trusted publishing is tied to the workflow filename.** npmjs.com trusts
+  `release-please.yml` (the *calling* workflow, not the reusable
+  `publish-engine.yml`). Renaming it, or publishing from another top-level
+  workflow (e.g. `release.yml`) without adding it as a trusted publisher on
+  npmjs.com, fails with `ENEEDAUTH`. Every workflow in the chain must grant
+  `id-token: write`, and the runner must be GitHub-hosted.
 - The formula commit back to `main` carries `[skip ci]` so it doesn't spin up
   another release-please run.
 - `release-build.yml` creates the Release only if one doesn't already exist, so

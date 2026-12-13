@@ -22,7 +22,9 @@ permissions:
 
 jobs:
   build:
-    # id-token lets release-build.yml publish the engine to npm with provenance.
+    # id-token lets release-build.yml publish the engine to npm (trusted
+    # publishing). npm needs a trusted-publisher entry for release.yml too,
+    # or the publish step fails; the binaries and Release are unaffected.
     permissions:
       contents: write
       id-token: write
