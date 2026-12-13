@@ -37,6 +37,7 @@ if (tsc.exitCode !== 0) {
 // Guard: the entry must compile only engine files. tsc would happily follow
 // an import into src/cli and emit it, so check the output tree explicitly.
 const allowed = new Set([
+  'gif',
   'index',
   'jsquash',
   'local-batch',
@@ -44,6 +45,7 @@ const allowed = new Set([
   'optimize',
   'sharp-loader',
   'types',
+  'video',
 ]);
 const emitted = readdirSync(distDir);
 for (const file of emitted) {

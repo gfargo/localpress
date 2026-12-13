@@ -20,14 +20,31 @@
  * with — so changing `--quality` re-runs instead of serving stale files — and
  * which inputs were left alone because the result came out larger, so those
  * aren't re-encoded on every run.
+ *
+ * Animated GIFs → video (opt-in, `gifToVideo`): animated GIFs become a muted
+ * looping MP4 (H.264) or WebM (VP9) via the system ffmpeg, plus a first-frame
+ * poster, while still images (single-frame GIFs included) keep going through
+ * `optimize`. Naming follows the same rule: `loop.gif` → `loop.gif.mp4`, with
+ * the poster at `loop.gif.poster.webp`. The result's `video` field carries the
+ * size and poster path a page needs to swap `<img>` for `<video>`.
  */
 
 import { randomBytes } from 'node:crypto';
 import type { Dirent } from 'node:fs';
 import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { readGifInfo } from './gif.ts';
 import { AnimatedImageError, UnsupportedFormatError, optimizeImage } from './optimize.ts';
 import type { ImageFormat, OptimizeOptions } from './types.ts';
+import {
+  DEFAULT_VIDEO_CRF,
+  FfmpegUnavailableError,
+  type GifToVideoResult,
+  type VideoFormat,
+  convertGifToVideo,
+  probeFfmpeg,
+  videoDimensions,
+} from './video.ts';
 
 /** Name of the manifest written at the root of the output folder. */
 export const LOCAL_MANIFEST_FILENAME = '.localpress-optimize.json';
@@ -71,7 +88,40 @@ export type LocalSkipReason =
   /** SVG or another format the engine can't encode. */
   | 'unsupported-format'
   /** The optimized result was not smaller than the input; nothing was written. */
-  | 'larger-than-input';
+  | 'larger-than-input'
+  /** `gifToVideo` is on but ffmpeg (or its H.264/VP9 encoder) isn't available. */
+  | 'ffmpeg-unavailable';
+
+/** Options for turning animated GIFs into video in {@link optimizeLocalFiles}. */
+export interface LocalGifVideoOptions {
+  /** `mp4` (H.264, plays everywhere; default) or `webm` (VP9). */
+  format?: VideoFormat;
+  /** Constant rate factor; default 23 (H.264) / 31 (VP9). Lower = better and larger. */
+  crf?: number;
+  /** Colour transparent pixels and odd-size padding are flattened onto. Default `#ffffff`. */
+  background?: string;
+  /** Write the first frame as `<name>.poster.webp`. Default true. */
+  poster?: boolean;
+  /** ffmpeg binary. Default: `LOCALPRESS_FFMPEG`, then `ffmpeg` on PATH. */
+  ffmpegPath?: string;
+}
+
+/** What a page needs to play a converted GIF as `<video>`. */
+export interface LocalVideoInfo {
+  format: VideoFormat;
+  mimeType: GifToVideoResult['mimeType'];
+  codec: GifToVideoResult['codec'];
+  /** Video size (even; after any maxWidth/maxHeight downscale). */
+  width: number;
+  height: number;
+  /** The GIF's own size. */
+  sourceWidth: number;
+  sourceHeight: number;
+  /** Absolute path of the poster (first frame, WebP); `null` when posters are off. */
+  poster: string | null;
+  /** Poster size in bytes; `null` when none was written (posters off, or dry-run). */
+  posterBytes: number | null;
+}
 
 export interface LocalFileResult {
   /** Absolute path of the source file. */
@@ -90,8 +140,10 @@ export interface LocalFileResult {
   bytesAfter: number | null;
   savedBytes: number | null;
   savedRatio: number | null;
-  /** Output format (target format, or the source format when no conversion). */
-  format?: ImageFormat;
+  /** Output format (target format, or the source format when no conversion; `mp4`/`webm` for GIF video). */
+  format?: ImageFormat | VideoFormat;
+  /** Set when an animated GIF was (or would be) converted to video. */
+  video?: LocalVideoInfo;
   durationMs: number;
   appliedSteps?: string[];
   finalQuality?: number;
@@ -116,6 +168,8 @@ export interface LocalBatchTotals {
 export interface LocalBatchReport {
   out: string;
   options: OptimizeOptions;
+  /** The `gifToVideo` options in effect, when set. */
+  gifToVideo?: LocalGifVideoOptions;
   totals: LocalBatchTotals;
   results: LocalFileResult[];
 }
@@ -127,6 +181,12 @@ export interface LocalBatchOptions {
   out: string;
   /** Engine options (format, quality, resize, encoder, …). */
   optimize: OptimizeOptions;
+  /**
+   * Convert animated GIFs to a muted looping video instead of running them
+   * through `optimize` (needs ffmpeg). `maxWidth`/`maxHeight` from `optimize`
+   * apply; `quality` sets the poster's WebP quality. Stills are unaffected.
+   */
+  gifToVideo?: LocalGifVideoOptions;
   /** Re-process even when the output is up to date. */
   force?: boolean;
   /** Report what would be written without encoding or writing anything. */
@@ -158,6 +218,16 @@ interface ManifestEntry {
   result: 'written' | 'larger-than-input';
   inputMtimeMs: number;
   inputSize: number;
+  /** For GIF → video outputs: what an up-to-date skip reports back. */
+  video?: {
+    width: number;
+    height: number;
+    sourceWidth: number;
+    sourceHeight: number;
+    /** Poster path relative to the output root ('/'-separated), or null. */
+    poster: string | null;
+    posterBytes: number | null;
+  };
 }
 
 interface Manifest {
@@ -195,11 +265,15 @@ export async function optimizeLocalFiles(opts: LocalBatchOptions): Promise<Local
   const outRoot = resolve(opts.out);
   const { sources, ignored } = await collectSources(opts.inputs, outRoot);
   const params = JSON.stringify(opts.optimize);
+  const videoParams = opts.gifToVideo ? JSON.stringify(videoParamsOf(opts)) : '';
   const manifest = await readManifest(outRoot);
   const results: LocalFileResult[] = new Array(sources.length);
 
   await forEachConcurrent(sources, Math.max(1, opts.concurrency ?? 1), async (source, index) => {
-    const result = await processOne(source, outRoot, opts, params, manifest);
+    const result =
+      source.mimeType === 'image/gif'
+        ? await processGif(source, outRoot, opts, params, videoParams, manifest)
+        : await processOne(source, outRoot, opts, params, manifest);
     results[index] = result;
     opts.onResult?.(result);
   });
@@ -228,7 +302,261 @@ export async function optimizeLocalFiles(opts: LocalBatchOptions): Promise<Local
   }
   totals.savedBytes = totals.bytesBefore - totals.bytesAfter;
 
-  return { out: outRoot, options: opts.optimize, totals, results };
+  return {
+    out: outRoot,
+    options: opts.optimize,
+    ...(opts.gifToVideo ? { gifToVideo: opts.gifToVideo } : {}),
+    totals,
+    results,
+  };
+}
+
+/** The options a video output depends on (what the manifest compares). */
+function videoParamsOf(opts: LocalBatchOptions) {
+  const v = opts.gifToVideo ?? {};
+  const format = v.format ?? 'mp4';
+  return {
+    gifToVideo: {
+      format,
+      crf: v.crf ?? DEFAULT_VIDEO_CRF[format],
+      background: (v.background ?? '#ffffff').toLowerCase(),
+      poster: v.poster !== false,
+    },
+    maxWidth: opts.optimize.maxWidth,
+    maxHeight: opts.optimize.maxHeight,
+    posterQuality: opts.optimize.quality,
+  };
+}
+
+/**
+ * A GIF: with `gifToVideo` on, animated → video; otherwise (or for a single
+ * frame, or an unreadable header) the normal still path. Either way, outputs this run's mode no
+ * longer produces (`.gif.webp` after switching to video, or `.gif.mp4` after
+ * switching back) are removed once the new output is written, so a consumer
+ * that checks for a sibling file never finds a stale one.
+ */
+async function processGif(
+  source: SourceFile,
+  outRoot: string,
+  opts: LocalBatchOptions,
+  params: string,
+  videoParams: string,
+  manifest: Manifest,
+): Promise<LocalFileResult> {
+  let animated = false;
+  if (opts.gifToVideo) {
+    try {
+      animated = readGifInfo(await readFile(source.absPath))?.animated ?? false;
+    } catch {
+      // Unreadable: let the still path report the error.
+    }
+  }
+  const result = animated
+    ? await processGifVideo(source, outRoot, opts, videoParams, manifest)
+    : await processOne(source, outRoot, opts, params, manifest);
+  if (result.status === 'written') {
+    await removeSiblingOutputs(source, outRoot, opts, manifest, result);
+  }
+  return result;
+}
+
+async function removeSiblingOutputs(
+  source: SourceFile,
+  outRoot: string,
+  opts: LocalBatchOptions,
+  manifest: Manifest,
+  current: LocalFileResult,
+): Promise<void> {
+  const rel = source.relativePath;
+  const candidates = [
+    localOutputRelativePath(rel, 'gif', opts.optimize.toFormat),
+    `${rel}.mp4`,
+    `${rel}.webm`,
+  ];
+  const keep = new Set([resolve(current.output)]);
+  if (current.video?.poster) keep.add(resolve(current.video.poster));
+  for (const candidate of candidates) {
+    const key = candidate.split(sep).join('/');
+    const entry = manifest.entries[key];
+    const path = join(outRoot, candidate);
+    if (!entry || keep.has(resolve(path))) continue;
+    await unlink(path).catch(() => {});
+    if (entry.video?.poster) {
+      const poster = join(outRoot, entry.video.poster);
+      if (!keep.has(resolve(poster))) await unlink(poster).catch(() => {});
+    }
+    delete manifest.entries[key];
+  }
+}
+
+async function processGifVideo(
+  source: SourceFile,
+  outRoot: string,
+  opts: LocalBatchOptions,
+  params: string,
+  manifest: Manifest,
+): Promise<LocalFileResult> {
+  const startedAt = Date.now();
+  const v = opts.gifToVideo ?? {};
+  const format: VideoFormat = v.format ?? 'mp4';
+  const wantPoster = v.poster !== false;
+  const inputStat = await stat(source.absPath);
+  const outRel = `${source.relativePath}.${format}`;
+  const posterRel = `${source.relativePath}.poster.webp`;
+  const outPath = join(outRoot, outRel);
+  const posterPath = wantPoster ? join(outRoot, posterRel) : null;
+  const manifestKey = outRel.split(sep).join('/');
+  const posterKey = posterRel.split(sep).join('/');
+
+  const done = (patch: Partial<LocalFileResult>): LocalFileResult => ({
+    input: source.absPath,
+    output: outPath,
+    relativePath: source.relativePath,
+    status: 'skipped',
+    bytesBefore: inputStat.size,
+    bytesAfter: null,
+    savedBytes: null,
+    savedRatio: null,
+    format,
+    ...patch,
+    durationMs: Date.now() - startedAt,
+  });
+  const videoInfo = (
+    dims: { width: number; height: number; sourceWidth: number; sourceHeight: number },
+    posterBytes: number | null,
+  ): LocalVideoInfo => ({
+    format,
+    mimeType: format === 'mp4' ? 'video/mp4' : 'video/webm',
+    codec: format === 'mp4' ? 'h264' : 'vp9',
+    width: dims.width,
+    height: dims.height,
+    sourceWidth: dims.sourceWidth,
+    sourceHeight: dims.sourceHeight,
+    poster: posterPath,
+    posterBytes,
+  });
+
+  const entry = manifest.entries[manifestKey];
+  if (!opts.force) {
+    const outStat = await stat(outPath).catch(() => null);
+    const posterOk = !posterPath || (await stat(posterPath).catch(() => null))?.isFile() === true;
+    if (
+      outStat?.isFile() &&
+      outStat.mtimeMs >= inputStat.mtimeMs &&
+      entry?.params === params &&
+      entry.video &&
+      posterOk
+    ) {
+      return done({
+        ...withSizes({ skipReason: 'up-to-date' }, inputStat.size, outStat.size),
+        video: videoInfo(entry.video, entry.video.posterBytes),
+      });
+    }
+    if (
+      entry?.result === 'larger-than-input' &&
+      entry.params === params &&
+      entry.inputMtimeMs === inputStat.mtimeMs &&
+      entry.inputSize === inputStat.size
+    ) {
+      return done({
+        skipReason: 'larger-than-input',
+        message: 'Video was not smaller than the GIF (cached result); kept original.',
+      });
+    }
+  }
+
+  try {
+    await probeFfmpeg(v.ffmpegPath);
+  } catch (err) {
+    if (err instanceof FfmpegUnavailableError) {
+      return done({ skipReason: 'ffmpeg-unavailable', message: err.message });
+    }
+    throw err;
+  }
+
+  if (opts.dryRun) {
+    const gif = readGifInfo(await readFile(source.absPath), 1);
+    const dims = gif ? videoDimensions(gif.width, gif.height, opts.optimize) : null;
+    return done({
+      status: 'planned',
+      video:
+        dims && gif
+          ? videoInfo({ ...dims, sourceWidth: gif.width, sourceHeight: gif.height }, null)
+          : undefined,
+    });
+  }
+
+  try {
+    const result = await convertGifToVideo(source.absPath, {
+      format,
+      crf: v.crf,
+      background: v.background,
+      maxWidth: opts.optimize.maxWidth,
+      maxHeight: opts.optimize.maxHeight,
+      ffmpegPath: v.ffmpegPath,
+    });
+
+    if (result.bytes.length >= inputStat.size) {
+      manifest.entries[manifestKey] = {
+        params,
+        result: 'larger-than-input',
+        inputMtimeMs: inputStat.mtimeMs,
+        inputSize: inputStat.size,
+      };
+      await unlink(outPath).catch(() => {});
+      if (posterPath) await unlink(posterPath).catch(() => {});
+      return done({
+        skipReason: 'larger-than-input',
+        message: `Video (${result.bytes.length} B) was not smaller than the GIF (${inputStat.size} B); kept original.`,
+      });
+    }
+
+    let posterBytes: number | null = null;
+    if (posterPath) {
+      const poster = await optimizeImage(result.posterPng, 'image/png', {
+        toFormat: 'webp',
+        quality: opts.optimize.quality,
+        encoder: opts.optimize.encoder,
+        stripMetadata: true,
+      });
+      await writeAtomic(posterPath, poster.bytes);
+      posterBytes = poster.bytes.length;
+    }
+    await writeAtomic(outPath, result.bytes);
+    const dims = {
+      width: result.width,
+      height: result.height,
+      sourceWidth: result.sourceWidth,
+      sourceHeight: result.sourceHeight,
+    };
+    manifest.entries[manifestKey] = {
+      params,
+      result: 'written',
+      inputMtimeMs: inputStat.mtimeMs,
+      inputSize: inputStat.size,
+      video: { ...dims, poster: posterPath ? posterKey : null, posterBytes },
+    };
+    return done({
+      ...withSizes({}, inputStat.size, result.bytes.length),
+      status: 'written',
+      video: videoInfo(dims, posterBytes),
+      appliedSteps: [
+        `ffmpeg(${result.codec},crf=${v.crf ?? DEFAULT_VIDEO_CRF[format]})`,
+        ...(result.width !== result.sourceWidth || result.height !== result.sourceHeight
+          ? [`size(${result.sourceWidth}x${result.sourceHeight}→${result.width}x${result.height})`]
+          : []),
+        ...(posterPath ? ['poster(webp)'] : []),
+      ],
+    });
+  } catch (err) {
+    if (err instanceof FfmpegUnavailableError) {
+      return done({ skipReason: 'ffmpeg-unavailable', message: err.message });
+    }
+    return done({
+      status: 'failed',
+      message: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
 
 async function processOne(

@@ -20,6 +20,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # GIF → video tests (test/unit/gif-video.test.ts) need the ffmpeg binary;
+      # LOCALPRESS_REQUIRE_FFMPEG makes them fail rather than skip without it.
+      - name: Install ffmpeg
+        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
+
       - name: Typecheck
         run: bun run typecheck
 
@@ -28,6 +33,8 @@ jobs:
 
       - name: Unit tests
         run: bun test test/unit/
+        env:
+          LOCALPRESS_REQUIRE_FFMPEG: '1'
 
   integration-test:
     name: Integration tests (Docker WP)
@@ -130,11 +137,16 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Install ffmpeg
+        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
+
       # Packs packages/engine, installs the tarball into a throwaway Node 22
       # project, converts PNG/JPEG/animated GIF to WebP there and requires the
-      # same bytes as the in-repo engine.
+      # same bytes as the in-repo engine; also animated GIF → MP4 via ffmpeg.
       - name: Pack, install and convert on Node
         run: bun run test:engine-node
+        env:
+          LOCALPRESS_REQUIRE_FFMPEG: '1'
 
   tarball-smoke-test:
     name: Tarball smoke test

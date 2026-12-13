@@ -427,6 +427,7 @@ localpress optimize --input ./public/uploads --out ./.webp-cache --to webp --qua
 - **Skips, not failures:** `animated` (animated GIF to jpeg/png/avif; to webp it stays animated), `unsupported-format` (SVG, BMP, TIFF, ICO), `larger-than-input` (nothing is written; use the original). Non-image files are counted in `totals.ignored`.
 - **Runs by default** (it only writes inside `--out`); `--dry-run` plans without encoding or writing.
 - **Exit codes:** 0 unless a file failed to decode/encode/write (1); bad flags or a missing input exit 2.
+- **Animated GIFs → video:** `--gif-to-video [mp4|webm]` (default mp4: H.264, `yuv420p`, `+faststart`) turns animated GIFs into muted looping videos with a first-frame poster: `loop.gif` → `<out>/loop.gif.mp4` + `<out>/loop.gif.poster.webp`. Stills keep following `--to`. Those results have `"format": "mp4"` and a `video` object: `{ "format", "mimeType", "codec", "width", "height", "sourceWidth", "sourceHeight", "poster", "posterBytes" }` (also on `up-to-date` skips). `--video-crf <n>` (default 23 mp4 / 31 webm), `--video-background <hex>` (transparency is flattened; default `#ffffff`), `--no-video-poster`. Needs the system `ffmpeg` (or `LOCALPRESS_FFMPEG`); without it the run exits 1 with an install hint. A video that isn't smaller than the GIF is `larger-than-input`. These flags are a usage error (exit 2) without `--input`.
 
 ```json
 {

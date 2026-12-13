@@ -45,7 +45,7 @@ import { parseAttachmentId, parseAttachmentIds } from '../utils/ids.ts';
 import { error, info, printJson, warn } from '../utils/output.ts';
 import { dryRunPayload, resolveDryRun } from '../utils/run-mode.ts';
 import { getCachedClassification } from './classify.ts';
-import { isLocalFilesMode, runLocalOptimize } from './optimize-local.ts';
+import { isLocalFilesMode, localOnlyFlagUsed, runLocalOptimize } from './optimize-local.ts';
 export { mimeToExtension };
 
 /** Source MIME types the optimize pipeline can safely handle. Anything else
@@ -91,6 +91,23 @@ export function registerOptimizeCommand(program: Command): void {
     .option(
       '--out <dir>',
       'local-files mode: output folder; mirrors the input tree, writing foo.png → foo.png.webp',
+    )
+    .option(
+      '--gif-to-video [format]',
+      'local-files mode: turn animated GIFs into a muted looping video, mp4 (H.264, default) or webm (VP9); needs ffmpeg',
+    )
+    .option(
+      '--video-crf <n>',
+      'local-files mode: video quality, lower = better and larger (default 23 for mp4, 31 for webm)',
+      parseIntOption('--video-crf'),
+    )
+    .option(
+      '--video-background <color>',
+      'local-files mode: colour GIF transparency is flattened onto in the video (default #ffffff)',
+    )
+    .option(
+      '--no-video-poster',
+      'local-files mode: skip the first-frame poster (foo.gif.poster.webp)',
     )
     .option('--all', 'process every attachment in the library (dry-run unless --apply)')
     .option(
@@ -162,6 +179,12 @@ Local files (no WordPress site, no network):
   blog/a.png.webp). Skips outputs newer than their input (--force redoes them), and
   reports — without failing — animated GIFs to a still format, SVGs, and results that
   would be larger than the original (the original is kept, nothing is written).
+
+  $ localpress optimize --input ./uploads --out ./.webp-cache --to webp --gif-to-video
+  Same, but animated GIFs become muted looping H.264 MP4s (loop.gif → loop.gif.mp4)
+  with a first-frame poster (loop.gif.poster.webp); stills still go to WebP. Needs
+  the ffmpeg binary (brew install ffmpeg / apt-get install ffmpeg). --json results
+  carry video.width, video.height and video.poster for swapping <img> to <video>.
 `,
     )
     .action(async (idStrs: string[], options, cmd: Command) => {
@@ -171,6 +194,11 @@ Local files (no WordPress site, no network):
       if (isLocalFilesMode(options)) {
         await runLocalOptimize(idStrs, options, cmd, parentOpts);
         return;
+      }
+      const localOnly = localOnlyFlagUsed(options, cmd);
+      if (localOnly) {
+        error(`${localOnly} only works in local-files mode (--input … --out …).`);
+        process.exit(2);
       }
 
       const config = await loadConfig();

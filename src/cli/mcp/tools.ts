@@ -804,7 +804,7 @@ export function registerTools(server: McpServer): void {
     {
       title: 'Optimize images',
       description:
-        'Compress images using the local image engine. Bulk modes (--unoptimized, --all) are dry-run by default; pass apply=true to execute. With input+out it optimizes local files instead (no site, no network): mirrors the input tree under out, writing foo.png as foo.png.webp, skipping up-to-date outputs, SVGs, animated-to-still conversions and larger results.',
+        'Compress images using the local image engine. Bulk modes (--unoptimized, --all) are dry-run by default; pass apply=true to execute. With input+out it optimizes local files instead (no site, no network): mirrors the input tree under out, writing foo.png as foo.png.webp, skipping up-to-date outputs, SVGs, animated-to-still conversions and larger results. gifToVideo turns animated GIFs into MP4/WebM with a poster; results then carry video.width/height/poster.',
       inputSchema: {
         ...commonSiteArg,
         ids: z.array(z.number().int().positive()).optional().describe('Specific attachment IDs'),
@@ -818,6 +818,31 @@ export function registerTools(server: McpServer): void {
           .string()
           .optional()
           .describe('Local-files mode: output folder that mirrors the input tree'),
+        gifToVideo: z
+          .enum(['mp4', 'webm'])
+          .optional()
+          .describe(
+            'Local-files mode: turn animated GIFs into a muted looping video (mp4 = H.264, webm = VP9) plus a first-frame poster (foo.gif.mp4, foo.gif.poster.webp); stills still follow `to`. Needs ffmpeg.',
+          ),
+        videoCrf: z
+          .number()
+          .int()
+          .min(0)
+          .max(63)
+          .optional()
+          .describe(
+            'Local-files mode, with gifToVideo: video CRF, lower = better (default 23 mp4, 31 webm)',
+          ),
+        videoBackground: z
+          .string()
+          .optional()
+          .describe(
+            'Local-files mode, with gifToVideo: colour GIF transparency is flattened onto (default #ffffff)',
+          ),
+        videoPoster: z
+          .boolean()
+          .optional()
+          .describe('Local-files mode, with gifToVideo: set false to skip the poster image'),
         unoptimized: z.boolean().optional().describe('Process all unoptimized items'),
         all: z.boolean().optional().describe('Process every attachment'),
         quality: z.number().int().min(1).max(100).optional(),
@@ -885,6 +910,10 @@ export function registerTools(server: McpServer): void {
         argv.push('--input', ...(a.input as string[]));
       }
       opt(argv, '--out', a.out);
+      opt(argv, '--gif-to-video', a.gifToVideo);
+      opt(argv, '--video-crf', a.videoCrf);
+      opt(argv, '--video-background', a.videoBackground);
+      if (a.videoPoster === false) argv.push('--no-video-poster');
       flag(argv, '--unoptimized', a.unoptimized);
       flag(argv, '--all', a.all);
       opt(argv, '--quality', a.quality);

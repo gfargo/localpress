@@ -19,9 +19,11 @@ import { preflightJsquashEncoder } from '../../engine/image/jsquash.ts';
 import {
   LocalBatchUsageError,
   type LocalFileResult,
+  type LocalGifVideoOptions,
   optimizeLocalFiles,
 } from '../../engine/image/local-batch.ts';
 import type { ImageFormat, OptimizeOptions } from '../../engine/image/types.ts';
+import { FfmpegUnavailableError, type VideoFormat, probeFfmpeg } from '../../engine/image/video.ts';
 import { ExitCode } from '../../types.ts';
 import { resolveConcurrency } from '../utils/concurrency.ts';
 import { error, info, printJson, warn } from '../utils/output.ts';
@@ -44,6 +46,24 @@ const WP_ONLY_OPTIONS: Array<[key: string, flag: string]> = [
   ['regenerateThumbnails', '--regenerate-thumbnails'],
   ['profile', '--profile'],
 ];
+
+/** Video formats accepted by `--gif-to-video`. */
+const VIDEO_FORMATS: readonly VideoFormat[] = ['mp4', 'webm'];
+
+/**
+ * The first local-files-only flag set on a WordPress-mode run (so it can be
+ * rejected instead of ignored), or `null`.
+ */
+export function localOnlyFlagUsed(
+  options: Record<string, unknown>,
+  cmd: Pick<Command, 'getOptionValueSource'>,
+): string | null {
+  if (options.gifToVideo !== undefined) return '--gif-to-video';
+  if (options.videoCrf !== undefined) return '--video-crf';
+  if (options.videoBackground !== undefined) return '--video-background';
+  if (cmd.getOptionValueSource('videoPoster') === 'cli') return '--no-video-poster';
+  return null;
+}
 
 /** Whether the parsed `optimize` options select local-files mode. */
 export function isLocalFilesMode(options: Record<string, unknown>): boolean {
@@ -97,6 +117,43 @@ export async function runLocalOptimize(
     process.exit(ExitCode.InvalidUsage);
   }
 
+  let gifToVideo: LocalGifVideoOptions | undefined;
+  if (options.gifToVideo !== undefined) {
+    const format = options.gifToVideo === true ? 'mp4' : String(options.gifToVideo).toLowerCase();
+    if (!VIDEO_FORMATS.includes(format as VideoFormat)) {
+      error(
+        `Invalid --gif-to-video "${options.gifToVideo}". Must be one of: ${VIDEO_FORMATS.join(', ')}.`,
+      );
+      process.exit(ExitCode.InvalidUsage);
+    }
+    const maxCrf = format === 'mp4' ? 51 : 63;
+    if (options.videoCrf !== undefined && (options.videoCrf < 0 || options.videoCrf > maxCrf)) {
+      error(`Invalid --video-crf ${options.videoCrf}. Must be 0-${maxCrf} for ${format}.`);
+      process.exit(ExitCode.InvalidUsage);
+    }
+    if (
+      options.videoBackground !== undefined &&
+      !/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(options.videoBackground)
+    ) {
+      error(
+        `Invalid --video-background "${options.videoBackground}". Use a hex colour like #ffffff.`,
+      );
+      process.exit(ExitCode.InvalidUsage);
+    }
+    gifToVideo = {
+      format: format as VideoFormat,
+      crf: options.videoCrf,
+      background: options.videoBackground,
+      poster: options.videoPoster !== false,
+    };
+  } else {
+    const stray = localOnlyFlagUsed(options, cmd);
+    if (stray) {
+      error(`${stray} needs --gif-to-video.`);
+      process.exit(ExitCode.InvalidUsage);
+    }
+  }
+
   // Local mode writes only into --out and never touches the inputs, so it
   // executes by default (a build step shouldn't need --apply); an explicit
   // --dry-run still previews without encoding or writing.
@@ -124,6 +181,24 @@ export async function runLocalOptimize(
     } catch (err) {
       error(err instanceof Error ? err.message : String(err));
       process.exit(ExitCode.GenericError);
+    }
+
+    // Fail fast when GIF → video was asked for and ffmpeg can't do it, rather
+    // than finishing a build with every animated GIF skipped.
+    if (gifToVideo) {
+      try {
+        const ffmpeg = await probeFfmpeg();
+        const ok = gifToVideo.format === 'webm' ? ffmpeg.encoders.vp9 : ffmpeg.encoders.h264;
+        if (!ok) {
+          throw new FfmpegUnavailableError(
+            'missing-encoder',
+            `ffmpeg at ${ffmpeg.path} (${ffmpeg.version}) has no ${gifToVideo.format === 'webm' ? 'libvpx-vp9' : 'libx264'} encoder.`,
+          );
+        }
+      } catch (err) {
+        error(err instanceof Error ? err.message : String(err));
+        process.exit(ExitCode.GenericError);
+      }
     }
 
     if (optimizeOpts.encoder === 'jsquash') {
@@ -159,6 +234,7 @@ export async function runLocalOptimize(
       inputs,
       out: options.out,
       optimize: optimizeOpts,
+      gifToVideo,
       force: Boolean(options.force),
       dryRun: isDryRun,
       concurrency,
@@ -217,8 +293,9 @@ function printResultLine(r: LocalFileResult): void {
   switch (r.status) {
     case 'written': {
       const pct = r.savedRatio !== null ? `${(r.savedRatio * 100).toFixed(1)}%` : '';
+      const video = r.video ? ` as ${r.video.format} ${r.video.width}×${r.video.height}` : '';
       info(
-        `  ✓ ${r.relativePath}: ${formatBytes(r.bytesBefore)} → ${formatBytes(r.bytesAfter ?? 0)} (-${pct})`,
+        `  ✓ ${r.relativePath}: ${formatBytes(r.bytesBefore)} → ${formatBytes(r.bytesAfter ?? 0)}${video} (-${pct})`,
       );
       break;
     }
