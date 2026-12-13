@@ -68,3 +68,7 @@ bin/screenshot/tapes/
 .localpress/
 
 tmp/
+
+# Engine package build output (scripts/build-engine.ts copies LICENSE in)
+packages/engine/LICENSE
+*.tgz

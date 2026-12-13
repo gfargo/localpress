@@ -1,0 +1,56 @@
+{
+  "name": "@gfargo/localpress-engine",
+  "version": "2.9.0",
+  "description": "localpress's image engine as a Node library: bytes in, optimized bytes out (sharp, optional jSquash). No WordPress, no CLI.",
+  "license": "MIT",
+  "author": "Griffen Fargo",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gfargo/localpress.git",
+    "directory": "packages/engine"
+  },
+  "homepage": "https://github.com/gfargo/localpress#use-the-engine-in-a-build",
+  "bugs": {
+    "url": "https://github.com/gfargo/localpress/issues"
+  },
+  "keywords": ["image-optimization", "webp", "avif", "sharp", "jsquash", "build", "localpress"],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "README.md", "LICENSE"],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "wasm-feature-detect": "^1.8.0"
+  },
+  "peerDependencies": {
+    "@jsquash/avif": "^2.1.1",
+    "@jsquash/jpeg": "^1.6.0",
+    "@jsquash/oxipng": "^2.3.0",
+    "@jsquash/png": "^3.1.1",
+    "@jsquash/webp": "^1.5.0",
+    "sharp": ">=0.33.0"
+  },
+  "peerDependenciesMeta": {
+    "@jsquash/avif": { "optional": true },
+    "@jsquash/jpeg": { "optional": true },
+    "@jsquash/oxipng": { "optional": true },
+    "@jsquash/png": { "optional": true },
+    "@jsquash/webp": { "optional": true }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "prepack": "cd ../.. && bun run build:engine"
+  }
+}

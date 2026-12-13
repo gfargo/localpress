@@ -187,6 +187,27 @@ localpress optimize --input ./public/media/uploads --out ./.webp-cache --to webp
 `--target-size` and `--strip-metadata` work as they do for WordPress media.
 Run `localpress optimize --help` for the full list.
 
+## Use the engine in a build
+
+The image engine behind `optimize`/`convert`/`resize` is published on its own as
+[`@gfargo/localpress-engine`](packages/engine/README.md): plain ESM for Node 22+, no Bun,
+WordPress or CLI code. Use it to convert images in a static-site build. `sharp` is a peer dependency.
+
+```bash
+npm install @gfargo/localpress-engine sharp
+```
+
+```js
+import { optimizeImage, AnimatedImageError, UnsupportedFormatError } from '@gfargo/localpress-engine';
+
+const { bytes, before, after } = await optimizeImage(await readFile(src), 'image/png', { toFormat: 'webp', quality: 85 });
+await writeFile(src.replace(/\.png$/, '.webp'), bytes); // animated GIF → WebP stays animated
+// AnimatedImageError: target can't hold animation. UnsupportedFormatError: e.g. SVG. Skip those files.
+```
+
+With the same sharp version and options, the default sharp encoder writes the same bytes as
+`localpress optimize`.
+
 ## 39+ commands
 
 | Category | Commands |
