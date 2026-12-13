@@ -1,6 +1,6 @@
 {
   "name": "@gfargo/localpress-engine",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "description": "localpress's image engine as a Node library: bytes in, optimized bytes out (sharp, optional jSquash). No WordPress, no CLI.",
   "license": "MIT",
   "author": "Griffen Fargo",
@@ -13,7 +13,15 @@
   "bugs": {
     "url": "https://github.com/gfargo/localpress/issues"
   },
-  "keywords": ["image-optimization", "webp", "avif", "sharp", "jsquash", "build", "localpress"],
+  "keywords": [
+    "image-optimization",
+    "webp",
+    "avif",
+    "sharp",
+    "jsquash",
+    "build",
+    "localpress"
+  ],
   "type": "module",
   "exports": {
     ".": {
@@ -24,7 +32,11 @@
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "sideEffects": false,
   "engines": {
     "node": ">=22"
@@ -41,11 +53,21 @@
     "sharp": ">=0.33.0"
   },
   "peerDependenciesMeta": {
-    "@jsquash/avif": { "optional": true },
-    "@jsquash/jpeg": { "optional": true },
-    "@jsquash/oxipng": { "optional": true },
-    "@jsquash/png": { "optional": true },
-    "@jsquash/webp": { "optional": true }
+    "@jsquash/avif": {
+      "optional": true
+    },
+    "@jsquash/jpeg": {
+      "optional": true
+    },
+    "@jsquash/oxipng": {
+      "optional": true
+    },
+    "@jsquash/png": {
+      "optional": true
+    },
+    "@jsquash/webp": {
+      "optional": true
+    }
   },
   "publishConfig": {
     "access": "public"

@@ -5,6 +5,15 @@ All notable changes to localpress will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.10.0](https://github.com/gfargo/localpress/compare/v2.9.0...v2.10.0) (2026-12-13)
+
+
+### Features
+
+* **engine:** export optimizeLocalFiles and fix jSquash WebP bytes under Bun on x64 ([#348](https://github.com/gfargo/localpress/issues/348)) ([8cb532e](https://github.com/gfargo/localpress/commit/8cb532e89a0a2a411640660f06c5f6bb7ad006b2))
+* **engine:** publish the image engine for Node as @gfargo/localpress-engine ([#345](https://github.com/gfargo/localpress/issues/345)) ([cf2e7a1](https://github.com/gfargo/localpress/commit/cf2e7a137f0be468427c7ebd3ac4bef8c4d8dfdb))
+* **optimize:** local-files mode (--input/--out) that needs no WordPress site ([#344](https://github.com/gfargo/localpress/issues/344)) ([5115252](https://github.com/gfargo/localpress/commit/511525248f45df531678d1919c32fb7657be8877))
+
 ## [2.9.0](https://github.com/gfargo/localpress/compare/v2.8.0...v2.9.0) (2026-08-30)
 
 
