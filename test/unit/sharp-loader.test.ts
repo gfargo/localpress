@@ -8,11 +8,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import {
-  SharpNotInstalledError,
-  isSharpAvailable,
-  loadSharpWithPrompt,
-} from '../../src/engine/image/sharp-loader.ts';
+import { loadSharpWithPrompt } from '../../src/cli/utils/sharp-install.ts';
+import { SharpNotInstalledError, isSharpAvailable } from '../../src/engine/image/sharp-loader.ts';
 
 describe('SharpNotInstalledError', () => {
   test('is thrown when sharp cannot be loaded', () => {
